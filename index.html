@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tủ đề ôn</title>
+<meta name="claude:search" content="App ôn thi: tải đề cương lên, tạo đề ôn trắc nghiệm, lưu vào kho theo môn, làm bài và ôn lại câu sai.">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f7f9fc;--s:#fff;--t:#17233d;--m:#5d6880;--l:#d5ddec;--b:#2447c5;--on:#fff;--r:#c62b3a;--g:#18794e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111827;--s:#1a2336;--t:#e8edf8;--m:#a4aec6;--l:#33405b;--b:#8ea6ff;--on:#101830;--r:#ff8791;--g:#6fd3a2;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#111827;--s:#1a2336;--t:#e8edf8;--m:#a4aec6;--l:#33405b;--b:#8ea6ff;--on:#101830;--r:#ff8791;--g:#6fd3a2;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px/1.6 'Be Vietnam Pro',sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:680px;margin:auto;padding:20px 16px}h1{font-size:2rem;font-weight:800;margin:0;border-bottom:3px double var(--r)}h2{font-size:1.2rem}
+button,input,textarea,select{font:inherit;color:inherit;background:var(--s);border:1.5px solid var(--l);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}button.p{background:var(--b);border-color:var(--b);color:var(--on);font-weight:600}button:disabled{opacity:.5}
+input:not([type=file]),textarea{width:100%;margin:4px 0}textarea{min-height:160px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.item{border-bottom:1px solid var(--l);padding:10px 0}
+small,.m{color:var(--m)}.o{display:flex;gap:10px;width:100%;text-align:left;margin:6px 0}
+.o i{font-style:normal;flex:none;width:26px;height:26px;border:2px solid var(--b);border-radius:50%;text-align:center;line-height:22px;font-weight:600}
+.on i{background:var(--b);color:var(--on)}.ok{border-color:var(--g)}.ok i{background:var(--g);border-color:var(--g);color:var(--s)}.no{border-color:var(--r)}.no i{background:var(--r);border-color:var(--r);color:var(--s)}
+[contenteditable]{border-bottom:1px dashed var(--l)}#msg{color:var(--r)}
+</style>
+<main><h1>Tủ đề ôn</h1><p id="msg" role="status"></p><div id="app"></div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+const app=document.getElementById('app'),msg=t=>document.getElementById('msg').textContent=t;
+let store=[],imgs=[];
+const b64=async f=>{const i=await createImageBitmap(f),s=Math.min(1,1600/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7).split(',')[1]};
+async function ask(prompt,files){
+ const body=JSON.stringify({prompt,images:await Promise.all(files.map(b64))});
+ if(body.length>4e6)throw Error('Ảnh quá nhiều, hãy chọn ít trang hơn.');
+ const r=await fetch('/api/tao-de',{method:'POST',headers:{'Content-Type':'application/json'},body});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(d.error||'Máy chủ lỗi '+r.status);
+ return d;
+}
+try{store=JSON.parse(localStorage.getItem('tde'))||[]}catch(e){}
+const save=()=>{try{localStorage.setItem('tde',JSON.stringify(store))}catch(e){msg('Trình duyệt không cho lưu. Đề sẽ mất khi đóng trang.')}};
+function h(tag,props,...kids){const e=document.createElement(tag);Object.assign(e,props);e.append(...kids);return e}
+const btn=(t,f,c='')=>h('button',{textContent:t,onclick:f,className:c});
+const show=(...n)=>{msg('');app.replaceChildren(...n);scrollTo(0,0)};
+
+function home(){
+ const list=[...store].sort((a,b)=>a.subject.localeCompare(b.subject)).map(x=>{
+  const w=x.qs.filter(q=>q.wrong);
+  return h('div',{className:'item'},h('b',{textContent:x.title}),h('br',{}),h('small',{textContent:`${x.subject||'Chưa xếp môn'}, ${x.qs.length} câu, ${w.length} câu đang sai`}),
+  h('div',{className:'row'},btn('Làm đề',()=>quiz(x,x.qs),'p'),...(w.length?[btn('Ôn câu sai',()=>quiz(x,w))]:[]),btn('Sửa',()=>edit(x)),
+  btn('Xóa',e=>{if(e.target.textContent=='Xóa')return e.target.textContent='Bấm lần nữa để xóa';store=store.filter(y=>y!==x);save();home()})))});
+ show(h('div',{className:'row'},btn('Tạo đề mới',create,'p')),...(list.length?list:[h('p',{className:'m',textContent:'Kho đang trống. Tạo đề đầu tiên từ đề cương của bạn.'})]));
+}
+
+function create(){
+ imgs=[];
+ const title=h('input',{placeholder:'Tên đề, ví dụ: Sử 12 giữa kỳ 2'}),subject=h('input',{placeholder:'Môn'}),
+ text=h('textarea',{placeholder:'Dán đề cương vào đây, hoặc chọn file bên dưới'}),
+ n=h('select',{},...[10,15,20].map(v=>h('option',{value:v,textContent:v+' câu'}))),
+ file=h('input',{type:'file',accept:'.pdf,.docx,.txt,image/*',multiple:true});
+ const go=btn('Tạo đề ôn',async()=>{
+  const src=text.value.trim();
+  if(!src&&!imgs.length)return msg('Hãy dán nội dung hoặc chọn file.');
+  if(src.length>40000)return msg('Đề cương quá dài. Hãy chia theo chương.');
+  go.disabled=true;msg('Đang đọc đề cương, chờ chút…');
+  try{
+   const r=await ask(`Tạo đề ôn trắc nghiệm tối đa ${n.value} câu CHỈ từ đề cương dưới đây (và ảnh đính kèm nếu có). Nếu đề cương đã có câu hỏi trắc nghiệm, chép nguyên văn. Không thêm kiến thức ngoài. Trả về duy nhất JSON: [{"q":"câu hỏi","o":["4 lựa chọn, không kèm A B C D"],"a":chỉ số đáp án đúng 0-3,"e":"giải thích ngắn","from":"đoạn trích ngắn trong đề cương làm căn cứ","sure":true nếu đề cương cho rõ đáp án, false nếu bạn tự giải}]\n\nĐỀ CƯƠNG:\n${src}`,imgs);
+   const qs=r.filter(q=>q.q&&q.o?.length>1&&q.o[q.a]!==undefined);
+   if(!qs.length)throw 0;
+   edit({title:title.value||'Đề chưa đặt tên',subject:subject.value.trim(),qs},true);
+  }catch(e){go.disabled=false;msg(e.message||'Chưa tạo được đề. Bấm lại nhé.')}
+ },'p');
+ file.onchange=async()=>{
+  go.disabled=true;msg('Đang đọc file…');imgs=[];
+  try{for(const f of file.files){
+   if(f.type.startsWith('image/'))imgs.push(f);
+   else if(/docx$/i.test(f.name))text.value+=(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value;
+   else if(/pdf$/i.test(f.name)){
+    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const d=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;let t='';
+    for(let i=1;i<=d.numPages;i++)t+=(await(await d.getPage(i)).getTextContent()).items.map(x=>x.str+(x.hasEOL?'\n':'')).join('')+'\n';
+    if(!t.trim())throw 0;text.value+=t;
+   }else text.value+=await f.text();
+  }msg(imgs.length?`Đã nhận ${imgs.length} ảnh.`:'Đã đọc xong. Kiểm tra lại chữ ở trên.')}
+  catch(e){msg('Không đọc được file. Nếu là PDF scan, hãy chụp ảnh từng trang.')}
+  go.disabled=false;
+ };
+ show(btn('Về kho đề',home),h('h2',{textContent:'Tạo đề mới'}),title,subject,text,h('div',{className:'row'},file),h('div',{className:'row'},n,go));
+}
+
+function edit(x,isNew){
+ const qs=x.qs.map(q=>({...q,o:[...q.o]}));
+ const field=(obj,k,tag='span')=>{const e=h(tag,{textContent:obj[k],contentEditable:'true'});e.oninput=()=>obj[k]=e.innerText;return e};
+ const box=h('div',{});
+ const draw=()=>box.replaceChildren(...qs.map((q,i)=>h('div',{className:'item'},h('b',{textContent:`Câu ${i+1}. `}),field(q,'q'),
+  ...q.o.map((_,j)=>h('div',{className:'o'+(j==q.a?' ok':'')},h('i',{textContent:'ABCDEF'[j],onclick:()=>{q.a=j;q.sure=true;draw()}}),field(q.o,j))),
+  h('small',{textContent:(q.sure?'':'AI tự giải, hãy kiểm tra. ')+(q.from?'Nguồn: '+q.from:'')}),h('br',{}),btn('Bỏ câu này',()=>{qs.splice(i,1);draw()}))));
+ draw();
+ show(btn('Hủy',home),h('h2',{textContent:'Duyệt đề'}),h('p',{className:'m',textContent:'Bấm vào chữ để sửa, bấm vòng tròn để đổi đáp án đúng.'}),box,
+  h('div',{className:'row'},btn('Lưu vào kho',()=>{if(!qs.length)return msg('Đề cần ít nhất 1 câu.');x.qs=qs;if(isNew)store.push(x);save();home()},'p')));
+}
+
+function quiz(x,set){
+ const qs=[...set].sort(()=>Math.random()-.5);let i=0,score=0;
+ const next=()=>{
+  if(i>=qs.length)return show(h('h2',{textContent:`Đúng ${score}/${qs.length} câu`}),h('div',{className:'row'},btn('Về kho đề',home,'p'),btn('Làm lại',()=>quiz(x,set))));
+  const q=qs[i],after=h('div',{});
+  const opts=q.o.map((t,j)=>h('button',{className:'o'},h('i',{textContent:'ABCDEF'[j]}),h('span',{textContent:t})));
+  opts.forEach((b,j)=>b.onclick=()=>{
+   opts.forEach(o=>o.disabled=true);opts[q.a].classList.add('ok');
+   q.wrong=j!=q.a;if(q.wrong)b.classList.add('no');else score++;save();
+   after.append(h('p',{textContent:q.e||''}),h('small',{textContent:q.from?'Trong đề cương: '+q.from:''}),h('div',{className:'row'},btn('Câu tiếp',()=>{i++;next()},'p')));
+  });
+  show(btn('Dừng',home),h('p',{className:'m',textContent:`${x.title}: câu ${i+1}/${qs.length}`}),h('h2',{textContent:q.q}),...opts,after);
+ };next();
+}
+home();
+</script>
